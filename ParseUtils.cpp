@@ -104,7 +104,7 @@ Functions ReadFunctionsList(vector<string> wrapper_files, bool verbose)
                 else
                     keep_start = p_start;
                 auto handover_data = strbuf.substr(keep_start);
-                memcpy(buff_mem, handover_data.data(), handover_data.size());
+                memmove(buff_mem, handover_data.data(), handover_data.size());
                 read_start = handover_data.size();
             }
         } while (wfile);
