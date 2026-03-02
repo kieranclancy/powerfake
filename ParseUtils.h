@@ -53,5 +53,6 @@ std::string FixSpaces(std::string_view type_str);
 std::pair<std::string_view::size_type, int> FindStrings(std::string_view prefix,
     std::vector<std::string_view> srch, std::string_view str,
     std::string_view::size_type start_pos = 0);
+bool ContainsNulChar(std::string_view str);
 
 #endif /* PARSEUTILS_H_ */

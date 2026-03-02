@@ -65,10 +65,29 @@ Functions ReadFunctionsList(vector<string> wrapper_files, bool verbose)
                 auto [p_end, marker_found] = FindStrings(PREFIX, { end_marker,
                         PT_START_MARKER, TH_START_MARKER }, strbuf,
                     p_start + start_marker.size());
-                while (p_end != string_view::npos && marker_found)
+                while (p_end != string_view::npos &&
+                        (marker_found || ContainsNulChar(strbuf.substr(p_start, p_end - p_start))))
                 {
+                    if (marker_found == 0)
+                    {
+                        /*
+                         * Found "matching" end marker but prototype string
+                         * contained an unexpected NUL char. Need to look for
+                         * another START marker.
+                         */
+                        tie(p_end, found) = FindStrings(PREFIX,
+                            { PT_START_MARKER, TH_START_MARKER }, strbuf,
+                            p_start + start_marker.size());
+
+                        if (p_end == string_view::npos)
+                            break;
+                    }
+                    else
+                    {
+                        found = marker_found - 1;
+                    }
+
                     p_start = p_end;
-                    found = marker_found - 1;
                     start_marker = found ? TH_START_MARKER : PT_START_MARKER;
                     end_marker = found ? TH_END_MARKER : PT_END_MARKER;
 
@@ -578,4 +597,8 @@ std::pair<std::string_view::size_type, int> FindStrings(std::string_view prefix,
     }
 
     return { pos, -1 };
+}
+
+bool ContainsNulChar(std::string_view str) {
+    return str.find('\0', 0) != std::string_view::npos;
 }
