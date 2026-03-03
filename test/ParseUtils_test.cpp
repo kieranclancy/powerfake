@@ -13,10 +13,14 @@
 #include <ParseUtils.h>
 
 #include <string_view>
+#include <cstdio>
+#include <array>
+#include <fstream>
 #include <boost/test/unit_test.hpp>
 
 using namespace std;
 using namespace PowerFake::internal;
+using namespace std::string_view_literals;
 
 
 BOOST_AUTO_TEST_CASE(GetFunctionInfoTest)
@@ -480,4 +484,70 @@ BOOST_AUTO_TEST_CASE(FixSpacesTest)
 
     res = FixSpaces("* const *");
     BOOST_TEST(res == "* const*");
+}
+
+BOOST_AUTO_TEST_CASE(ReadFunctionsListTest)
+{
+    std::array<char, L_tmpnam> tmp_name_buf {};
+    auto tmp_name = std::tmpnam(tmp_name_buf.data());
+    BOOST_ASSERT(tmp_name != nullptr);
+
+    // Delete on leaving this scope.
+    auto auto_rm_file = std::unique_ptr<char, int (*)(const char *)>(
+        tmp_name, &std::remove);
+
+    const string_view good_prototype = "PFKPrototypeStart: WRAPPED | "
+        "SampleClass::CallThis | Folan__pfkalias__43 | "
+        "void (FakeTest::SampleClass::*)() const noexcept | PFKPrototypeEnd";
+
+    // Create data 2MB in size.
+    vector<char> file_contents(2 * 1024 * 1024);
+
+    // Place prototype across 1MB boundary.
+    std::copy(good_prototype.begin(), good_prototype.end(),
+        file_contents.begin() + (1 * 1024 * 1024 - 30));
+
+    auto write_data = [&](const std::vector<char>& data) -> bool {
+        std::ofstream tmpfile(tmp_name, std::ios::binary | std::ios::out);
+        tmpfile.write(data.data(), data.size());
+        tmpfile.close();
+        return tmpfile.good();
+    };
+
+    write_data(file_contents);
+    auto functions = ReadFunctionsList({tmp_name});
+
+    BOOST_REQUIRE_EQUAL(functions.size(), 1U);
+    BOOST_CHECK(functions[0].fake_type == FakeType::WRAPPED);
+    BOOST_TEST(functions[0].prototype.name == "FakeTest::SampleClass::CallThis");
+    BOOST_TEST(functions[0].prototype.alias == "Folan__pfkalias__43");
+    BOOST_TEST(functions[0].prototype.params == "()");
+    BOOST_TEST(functions[0].prototype.qual == (Qualifiers::CONST | Qualifiers::NOEXCEPT));
+    BOOST_TEST(functions[0].prototype.return_type == "void");
+
+    // Test with no prototypes in file.
+    std::fill(file_contents.begin(), file_contents.end(), 0);
+    write_data(file_contents);
+    functions = ReadFunctionsList({tmp_name});
+    BOOST_TEST(functions.empty());
+
+    // Test with only prototype start, corrupted end.
+    const string_view proto_start = "PFKPrototypeStart: WRAPPED | "
+        "SampleClass::CallThis | Folan__pfkalias__43 | ";
+    std::copy(proto_start.begin(), proto_start.end(), file_contents.begin());
+    write_data(file_contents);
+    functions = ReadFunctionsList({tmp_name});
+    BOOST_TEST(functions.empty());
+
+    // Test when fragments of start and end strings are found but there are NUL
+    // characters and unrelated data between the fragments. This came from a
+    // real build of a wrap file with clang++.
+    const string corrupted =
+        string("PFKPrototypeStart: WRAPPED | f | PowerFakeWrap__pfkalias__36 | ") +
+        string("\0auto PowerFake::internal::TypeName() [T = void (*)()]\0"sv) +
+        " | PFKPrototypeEnd";
+    std::copy(corrupted.begin(), corrupted.end(), file_contents.begin());
+    write_data(file_contents);
+    functions = ReadFunctionsList({tmp_name});
+    BOOST_TEST(functions.empty());
 }
