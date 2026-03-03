@@ -133,6 +133,31 @@ BOOST_AUTO_TEST_CASE(GetFunctionInfoTest)
     BOOST_TEST(finfo.prototype.qual == Qualifiers::NO_QUAL);
     BOOST_TEST(finfo.prototype.return_type == "void");
 
+    // Should return nullopt for malformed function strings.
+    // no parentheses
+    finfo_opt = GetFunctionInfo("PFKPrototypeStart: WRAPPED | normal_func | "
+            "Folan__pfkalias__34 | void f | PFKPrototypeEnd");
+    BOOST_TEST(!finfo_opt.has_value());
+
+    // only right parenthesis
+    finfo_opt = GetFunctionInfo("PFKPrototypeStart: WRAPPED | normal_func | "
+            "Folan__pfkalias__34 | void *) | PFKPrototypeEnd");
+    BOOST_TEST(!finfo_opt.has_value());
+
+    // only left parenthesis
+    finfo_opt = GetFunctionInfo("PFKPrototypeStart: WRAPPED | normal_func | "
+            "Folan__pfkalias__34 | void (* | PFKPrototypeEnd");
+    BOOST_TEST(!finfo_opt.has_value());
+
+    // no parameter list
+    finfo_opt = GetFunctionInfo("PFKPrototypeStart: WRAPPED | normal_func | "
+            "Folan__pfkalias__34 | void (*) | PFKPrototypeEnd");
+    BOOST_TEST(!finfo_opt.has_value());
+
+    // malformed class member
+    finfo_opt = GetFunctionInfo("PFKPrototypeStart: WRAPPED | normal_func | "
+            "Folan__pfkalias__34 | void (Class:*) | PFKPrototypeEnd");
+    BOOST_TEST(!finfo_opt.has_value());
 }
 
 BOOST_AUTO_TEST_CASE(ParseDemangledFunctionTest)
@@ -164,6 +189,15 @@ BOOST_AUTO_TEST_CASE(ParseDemangledFunctionTest)
     BOOST_TEST(proto.name == "FakeTest::SampleClass::OverloadedCall");
     BOOST_TEST(proto.expanded_params.size() == 1);
     BOOST_TEST(proto.expanded_params[0] == "int");
+
+    // Should raise exceptions on malformed types.
+    auto missing_parens = [](const runtime_error& ex) {
+        return string(ex.what()).find("no parentheses") != std::string::npos;
+    };
+    string_view malformed = "f<T>";
+    BOOST_REQUIRE_EXCEPTION(
+        ParseDemangledFunction(malformed, 0, malformed.size()),
+        runtime_error, missing_parens);
 }
 
 BOOST_AUTO_TEST_CASE(FunctionNameTest)
@@ -358,6 +392,17 @@ BOOST_AUTO_TEST_CASE(NormalizeTypeTest)
             "const char* const*)>");
     BOOST_TEST(res == "std::vector<char const* (Folan::Bahman::*)(bool, "
             "char const* const*)>");
+
+    // Should raise exceptions on malformed types.
+    auto missing_left = [](const runtime_error& ex) {
+        return string(ex.what()).find("missing left") != std::string::npos;
+    };
+    auto missing_right_angle = [](const runtime_error& ex) {
+        return string(ex.what()).find("Missing >") != std::string::npos;
+    };
+    BOOST_REQUIRE_EXCEPTION(NormalizeType("malformed)"), runtime_error, missing_left);
+    BOOST_REQUIRE_EXCEPTION(NormalizeType("malformed*()"), runtime_error, missing_left);
+    BOOST_REQUIRE_EXCEPTION(NormalizeType("malformed<"), runtime_error, missing_right_angle);
 }
 
 BOOST_AUTO_TEST_CASE(NormalizeTypeWithTypeHintTest)
