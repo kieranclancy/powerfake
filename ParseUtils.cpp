@@ -172,15 +172,22 @@ std::optional<PowerFake::internal::FunctionInfo> GetFunctionInfo(
     string_view sv = s;
     auto ret_end = sv.find('(');
     auto param_end = sv.rfind(')');
+    if (ret_end == string_view::npos || param_end == string_view::npos)
+        return {};
     auto param_start = sv.find('(', ret_end + 1);
+    if (param_start == string_view::npos) return {};
     finfo.prototype.return_type = NormalizeType(sv.substr(1, ret_end - 2),
         type_hints);
     finfo.prototype.params = NormalizeParameters(
         sv.substr(param_start, param_end - param_start + 1), type_hints);
     if (sv.substr(ret_end, 3) != "(*)") // a class member
+    {
+        auto last_ns = sv.rfind("::", param_start);
+        if (last_ns == string_view::npos) return {};
         finfo.prototype.name = string(
-            sv.substr(ret_end + 1, sv.rfind("::", param_start) - ret_end - 1))
+            sv.substr(ret_end + 1, last_ns - ret_end - 1))
                 + finfo.prototype.name.substr(nstart);
+    }
 
     istringstream qualis { s.substr(param_end + 1) };
     while (qualis >> s)
@@ -222,12 +229,14 @@ std::optional<std::pair<std::string, std::string>> GetTypeHint(
     std::getline(is, ct_type, '|');
     if (!is) return {};
     auto ltrim = ct_type.find_last_not_of(' ');
+    if (ltrim == string_view::npos) return {};
     ct_type.resize(ltrim + 1);
 
     is.ignore(10, ' ');
     std::getline(is, demangled_type, '|');
     if (!is) return {};
     ltrim = demangled_type.find_last_not_of(' ');
+    if (ltrim == string_view::npos) return {};
     demangled_type.resize(ltrim + 1);
     return pair{ ct_type, demangled_type };
 }
@@ -256,6 +265,9 @@ ExtendedPrototype ParseDemangledFunction(std::string_view demangled,
     name = demangled.substr(name_start, name_end - name_start);
     auto pstart = demangled.find('(', name_end);
     auto pend = demangled.rfind(')');
+    if (pstart == string_view::npos || pend == string_view::npos)
+        throw runtime_error(
+            "Function has no parentheses: " + string(demangled));
     ++pend;
     params = demangled.substr(pstart, pend - pstart);
 
@@ -371,7 +383,13 @@ std::string NormalizeType(std::string_view compile_type,
     if (param_end != string_view::npos && compile_type[param_end] == ')') // function type
     {
         auto fparan_start = compile_type.find('(');
+        if (fparan_start == string_view::npos)
+            throw runtime_error(
+                "(BUG) Type missing left parenthesis: " + string(compile_type));
         auto param_start = compile_type.find('(', fparan_start + 1);
+        if (param_start == string_view::npos)
+            throw runtime_error(
+                "(BUG) Type missing left parenthesis: " + string(compile_type));
         suffix = ' ';
         suffix += compile_type.substr(fparan_start, param_start - fparan_start);
         suffix += NormalizeParameters(
@@ -426,6 +444,9 @@ std::string NormalizeType(std::string_view compile_type,
         case '<':
         {
             auto tplend = compile_type.rfind('>');
+            if (tplend == string_view::npos)
+                throw runtime_error(
+                    "(BUG) Missing > in type: " + string(compile_type));
             res = translate(compile_type.substr(start_pos, lookup++ - start_pos));
             res += '<' + NormalizeParameters(
                 compile_type.substr(lookup, tplend - lookup), type_hints);
